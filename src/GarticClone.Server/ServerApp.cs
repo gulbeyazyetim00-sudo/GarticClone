@@ -13,6 +13,7 @@ public sealed class ServerApp
 {
     private readonly Logger _log = Log.For("server");
     private readonly SessionModule? _sessionModule;
+    private readonly string? _staticRoot;
     private Timer? _evictionTimer;
     private int _tickCount;
 
@@ -24,6 +25,7 @@ public sealed class ServerApp
 
     private ServerApp(ServerConfig config)
     {
+        _staticRoot = config.StaticRoot is null ? null : Path.GetFullPath(config.StaticRoot);
         OpcodeRegistry.Validate();
 
         var sessions = new SessionRegistry();
@@ -106,8 +108,47 @@ public sealed class ServerApp
     {
         "/health" => Json(new { ok = true, clients = Services.Sessions.Count }),
         "/telemetry" => Json(Services.Bandwidth.SnapshotAll(), indented: true),
-        _ => null,
+        _ => ServeStatic(req.Path),
     };
+
+    private HttpResponse? ServeStatic(string requestPath)
+    {
+        if (_staticRoot is null) return null;
+
+        string decodedPath = Uri.UnescapeDataString(requestPath);
+        if (decodedPath.Contains('\0'))
+            return new HttpResponse(400, "text/plain", "Bad Request");
+
+        string relativePath = (decodedPath == "/" ? "index.html" : decodedPath.TrimStart('/'))
+            .Replace('/', Path.DirectorySeparatorChar);
+        string filePath = Path.GetFullPath(Path.Combine(_staticRoot, relativePath));
+        string rootPrefix = _staticRoot.EndsWith(Path.DirectorySeparatorChar)
+            ? _staticRoot
+            : _staticRoot + Path.DirectorySeparatorChar;
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        if (!filePath.StartsWith(rootPrefix, comparison) || !File.Exists(filePath))
+            return null;
+
+        string contentType = Path.GetExtension(filePath).ToLowerInvariant() switch
+        {
+            ".css" => "text/css",
+            ".html" => "text/html",
+            ".ico" => "image/x-icon",
+            ".jpeg" or ".jpg" => "image/jpeg",
+            ".js" => "text/javascript",
+            ".json" => "application/json",
+            ".png" => "image/png",
+            ".svg" => "image/svg+xml",
+            ".wasm" => "application/wasm",
+            ".woff" => "font/woff",
+            ".woff2" => "font/woff2",
+            _ => "application/octet-stream",
+        };
+        return new HttpResponse(200, contentType, File.ReadAllBytes(filePath));
+    }
 
     private static HttpResponse Json(object value, bool indented = false) =>
         new(200, "application/json",

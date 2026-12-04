@@ -48,6 +48,7 @@ export class P2PTransport {
   }
 
   onSignal(m) {
+    if (!this.enabled) return
     if (m.opcode < P2POp.PEER_JOIN || m.opcode > P2POp.ICE_CANDIDATE) return
     try {
       const dec = new TextDecoder()
@@ -139,7 +140,10 @@ export class P2PTransport {
     channel.binaryType = 'arraybuffer'
     channel.onmessage = (e) => {
       try {
-        const msg = decodeMessage(new Uint8Array(e.data))
+        const bytes = new Uint8Array(e.data)
+        const msg = decodeMessage(bytes)
+        this.socket.stats.bytesIn += bytes.byteLength
+        this.socket.stats.msgsIn++
         this.socket.emit('message', msg)
         this.socket.emit('transport', 'webrtc')
       } catch (error) {

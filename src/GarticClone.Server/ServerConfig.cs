@@ -8,6 +8,7 @@ public sealed record ServerConfig
     public int Port { get; init; } = 8080;
     public string WsPath { get; init; } = "/ws";
     public IReadOnlyCollection<string>? AllowedOrigins { get; init; }
+    public string? StaticRoot { get; init; }
 
     public int MaxMessageSize { get; init; } = 1 << 20; 
 
@@ -29,6 +30,7 @@ public sealed record ServerConfig
             Port = Int("PORT", c.Port),
             WsPath = Env("WS_PATH") ?? c.WsPath,
             AllowedOrigins = Env("ALLOWED_ORIGINS")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            StaticRoot = Env("STATIC_ROOT"),
             MaxMessageSize = Int("MAX_MESSAGE_SIZE", c.MaxMessageSize),
             HeartbeatInterval = TimeSpan.FromMilliseconds(Int("HEARTBEAT_INTERVAL_MS", (int)c.HeartbeatInterval.TotalMilliseconds)),
             HeartbeatMaxMissed = Int("HEARTBEAT_MAX_MISSED", c.HeartbeatMaxMissed),

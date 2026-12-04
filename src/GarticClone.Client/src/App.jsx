@@ -10,7 +10,10 @@ import DrawStep from './screens/DrawStep.jsx'
 import Waiting from './screens/Waiting.jsx'
 import Reveal from './screens/Reveal.jsx'
 
-const SERVER_URL = import.meta.env.VITE_WS_URL ?? 'ws://localhost:8080/ws'
+const SERVER_URL = import.meta.env.VITE_WS_URL
+  ?? (import.meta.env.DEV
+    ? 'ws://localhost:8080/ws'
+    : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`)
 
 function Screen({ game, state }) {
   if (state.syncing) return <div className="card center"><p className="muted">Rejoining your room…</p></div>

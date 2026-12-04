@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: gartic-clone
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health

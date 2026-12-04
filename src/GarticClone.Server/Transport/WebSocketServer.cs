@@ -7,7 +7,11 @@ using GarticClone.Server.Utils;
 namespace GarticClone.Server.Transport;
 
 
-public sealed record HttpResponse(int Status, string ContentType, string Body);
+public sealed record HttpResponse(int Status, string ContentType, byte[] Body)
+{
+    public HttpResponse(int status, string contentType, string body)
+        : this(status, contentType, Encoding.UTF8.GetBytes(body)) { }
+}
 
 
 public sealed class WebSocketServer
@@ -130,15 +134,24 @@ public sealed class WebSocketServer
         var response = request.Method == "GET" ? HttpHandler?.Invoke(request) : null;
         response ??= new HttpResponse(404, "text/plain", "Not Found");
 
-        byte[] body = Encoding.UTF8.GetBytes(response.Body);
+        string reason = response.Status switch
+        {
+            200 => "OK",
+            400 => "Bad Request",
+            _ => "Not Found",
+        };
+        string charset = response.ContentType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
+            || response.ContentType is "application/json" or "image/svg+xml"
+            ? "; charset=utf-8"
+            : "";
         string head =
-            $"HTTP/1.1 {response.Status} {(response.Status == 200 ? "OK" : "Not Found")}\r\n" +
-            $"Content-Type: {response.ContentType}; charset=utf-8\r\n" +
-            $"Content-Length: {body.Length}\r\n" +
+            $"HTTP/1.1 {response.Status} {reason}\r\n" +
+            $"Content-Type: {response.ContentType}{charset}\r\n" +
+            $"Content-Length: {response.Body.Length}\r\n" +
             "Connection: close\r\n\r\n";
 
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-        await stream.WriteAsync(body);
+        await stream.WriteAsync(response.Body);
         stream.Socket.Shutdown(SocketShutdown.Send);
         stream.Dispose();
     }
