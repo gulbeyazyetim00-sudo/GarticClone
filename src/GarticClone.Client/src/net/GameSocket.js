@@ -177,9 +177,10 @@ export class GameSocket {
         seq: msg.seq, timestamp: msg.timestamp,
       });
       usedP2P = this.p2p.send(p2pMessage);
-      if (usedP2P) bytesSent = p2pMessage.byteLength;
+      if (usedP2P) bytesSent += p2pMessage.byteLength;
     }
-    if (!usedP2P) this.ws.send(msg);
+    // Keep the server journal authoritative for replay and reveal, even when peers receive strokes directly.
+    this.ws.send(msg);
     this.stats.bytesOut += bytesSent;
     this.stats.msgsOut++;
     const transport = usedP2P ? 'webrtc' : 'websocket';
