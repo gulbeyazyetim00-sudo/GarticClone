@@ -57,7 +57,7 @@ public sealed class ServerApp
         app.WebSockets.Start();
         app.Heartbeat.Start();
 
-        // Her 5 saniyede bir 30 sn'lik bekleme süresini aşan kopuk oyuncuları kontrol eder
+        //Her 5 saniyede bir 30 sn'lik bekleme süresini aşan kopuk oyuncuları kontrol eder
         app._evictionTimer = new Timer(_ =>
         {
             try

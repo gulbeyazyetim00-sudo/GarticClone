@@ -5,7 +5,7 @@ namespace GarticClone.Server.Modules.Session;
 // --- İstemciden Gelen İstekler (Requests) ---
 public sealed record RoomCreateRequest(
     string? PlayerName,
-    int MaxPlayers = 8,
+    int MaxPlayers = 10,
     int RoundDurationSec = 60,
     int TextDurationSec = 30);
 
@@ -59,17 +59,17 @@ public sealed record SyncSnapshotPayload(
 
 // --- v2: Zincir Görevleri ve Oyun Sonucu ---
 public sealed record AssignmentInputDto(
-    string Type,          // "none" | "text" | "strokes"
-    string? Text,         // Type == "text" ise
-    int? SourceStep,      // Type == "strokes" ise
-    uint? LastSeq,        // Type == "strokes" ise
+    string Type, // "none" | "text" | "strokes"
+    string? Text, // Type == "text" ise
+    int? SourceStep, // Type == "strokes" ise
+    uint? LastSeq, // Type == "strokes" ise
     bool CarriedForward);
 
 public sealed record RoundAssignmentPayload(
     string RoomId,
     int RoundIndex,
     int Step,
-    string Kind,          // "Prompting" | "Drawing" | "Guessing"
+    string Kind, // "Prompting" | "Drawing" | "Guessing"
     byte ChainId,
     int RemainingSec,
     AssignmentInputDto Input,

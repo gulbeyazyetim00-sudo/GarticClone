@@ -23,6 +23,7 @@ public sealed class DrawModule : IModule
             [DrawOp.StrokeStart] = OnDraw,
             [DrawOp.StrokeDeltas] = OnDraw,
             [DrawOp.StrokeEnd] = OnDraw,
+            [DrawOp.StrokeUndo] = OnDraw,
             [DrawOp.CanvasClear] = OnDraw,
             [DrawOp.DrawFetch] = OnFetch,
         };
@@ -66,7 +67,7 @@ public sealed class DrawModule : IModule
             filter: s => room.HasActiveSession(s.Id),
             exceptId: ctx.Session.Id);
 
-        if (msg.Opcode is DrawOp.StrokeEnd or DrawOp.CanvasClear)
+        if (msg.Opcode is DrawOp.StrokeEnd or DrawOp.StrokeUndo or DrawOp.CanvasClear)
         {
             var ack = new byte[4];
             BinaryPrimitives.WriteUInt32BigEndian(ack, seq);
@@ -119,6 +120,7 @@ public sealed class DrawModule : IModule
         DrawOp.StrokeStart => p.Length == 8,
         DrawOp.StrokeDeltas => p.Length >= 7 && p.Length == 7 + 2 * p[6],
         DrawOp.StrokeEnd => p.Length == 2,
+        DrawOp.StrokeUndo => p.Length == 2,
         DrawOp.CanvasClear => p.Length == 0,
         _ => false,
     };

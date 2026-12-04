@@ -41,6 +41,8 @@ export class GameClient {
   #pendingDeltas = null;    // own-journal catch-up from SYNC_SNAPSHOT, applied once the assignment is known
   #syncSubmitted = null;
   #noticeId = 0;
+  #lastNotice = { text: '', at: 0 };
+  #peerStatus = new Map();  // playerId -> last PLAYER_STATUS shown, so a repeated status is not announced twice
 
   constructor({ socket, store = new DrawStore(), storage = defaultStorage(), now = () => Date.now() }) {
     this.socket = socket;
@@ -107,6 +109,10 @@ export class GameClient {
   }
 
   notify(text) {
+    // The same message twice within 1.5 s is shown once.
+    const at = this.now();
+    if (text === this.#lastNotice.text && at - this.#lastNotice.at < 1500) return;
+    this.#lastNotice = { text, at };
     const notices = [...this.#state.notices, { id: ++this.#noticeId, text }].slice(-3);
     this.#set({ notices });
   }
@@ -127,6 +133,7 @@ export class GameClient {
     this.socket.clearDrawContext();
     this.store.clearAll();
     this.#pendingDeltas = null;
+    this.#peerStatus.clear();
     this.#set({ ...INITIAL, conn: this.#state.conn, clientId: this.#state.clientId, name: this.#state.name, streamingEnabled: this.#state.streamingEnabled, notices: this.#state.notices });
     this.#saveSession();
     if (message) this.notify(message);
@@ -155,10 +162,8 @@ export class GameClient {
 
   #onWelcome(w) {
     this.#set({ conn: 'ready', clientId: w.clientId });
-    if (this.#session) {
-      this.socket.enableP2P(this.#session.roomId);
-      this.#requestSync();
-    }
+    // P2P is enabled after SYNC_SNAPSHOT (see #onSnapshot): until then the server does not know this session is in the room.
+    if (this.#session) this.#requestSync();
   }
 
   #requestSync() {
@@ -267,10 +272,21 @@ export class GameClient {
       : null;
     this.#set({ syncing: false, roomId: s.roomId, players: s.players, ...this.#phasePatch(s.phase, s.roundIndex) });
     this.#saveSession();
+    this.socket.enableP2P(s.roomId);
+    this.notify('Reconnected');
   }
 
   #onPlayerStatus(p) {
-    if (p.status === 'DISCONNECTED' || p.status === 'EVICTED' || p.status === 'LEFT') this.notify(`${p.playerName}: ${p.status.toLowerCase()}`);
+    const text = {
+      DISCONNECTED: `${p.playerName} disconnected`,
+      RECONNECTED: `${p.playerName} reconnected`,
+      EVICTED: `${p.playerName} was removed (timed out)`,
+      LEFT: `${p.playerName} left`,
+    }[p.status];
+    if (!text) return;
+    if (this.#peerStatus.get(p.playerId) === p.status) return; // same status again for the same player
+    this.#peerStatus.set(p.playerId, p.status);
+    this.notify(text);
   }
 
   #onDraw(m) {

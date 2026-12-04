@@ -9,7 +9,13 @@ const nowMs = () => performance.now();
 
 /**
  * Thin client for the raw-WebSocket protocol in docs/protocol.md.
- * Events (via on/off): open, welcome, message, error, telemetry, rtt, close.
+ * Events (via on/off): open, welcome, message, error, telemetry, rtt, close, reconnecting.
+ *
+ * Connection lifecycle: only one socket is ever live. connect() first closes and detaches any previous
+ * socket, and every handler ignores events from a socket that has been replaced, so a quick
+ * close/connect (React StrictMode, hot reload) or a late close event cannot open extra connections.
+ * After an unexpected close it reconnects with backoff (500 ms doubling up to 5 s), a watchdog treats a
+ * connection that has gone silent as dead, and the browser's 'online' event retries immediately.
  */
 export class GameSocket {
   constructor({
@@ -17,11 +23,17 @@ export class GameSocket {
     clientName = 'web-client',
     pingIntervalMs = 2000,
     autoReconnect = true,
+    deadAfterMs = pingIntervalMs * 4, // no message from the server for this long = connection is dead
+    now = nowMs,
   } = {}) {
     this.url = url;
     this.clientName = clientName;
     this.pingIntervalMs = pingIntervalMs;
     this.autoReconnect = autoReconnect;
+    this.deadAfterMs = deadAfterMs;
+    this.now = now;
+    this.lastRxAt = 0;
+    this.reconnectTimer = null;
 
     this.ws = null;
     this.seq = 0;            // per-connection send counter, starts at 0
@@ -52,34 +64,93 @@ export class GameSocket {
 
   connect() {
     this.closedByUser = false;
+    clearTimeout(this.reconnectTimer);
+    this.#dropSocket(); // never leave an old socket behind
     const ws = new WebSocket(this.url);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     this.seq = 0;
+    this.clientId = null;
+    this.lastRxAt = this.now();
+    this.#watchNetwork(true);
 
+    // Each handler first checks that this socket is still the current one.
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.retry = 0;
       this.emit('open');
       this.sendJson(SystemOp.HELLO, { clientName: this.clientName });
     };
-    ws.onmessage = (e) => this.#onData(e.data);
+    ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
+      this.lastRxAt = this.now();
+      this.#onData(e.data);
+    };
     ws.onerror = () => {};
     ws.onclose = (e) => {
-      clearInterval(this.pingTimer);
-      this.p2p.disable();
-      this.emit('close', { code: e.code, reason: e.reason });
-      if (this.autoReconnect && !this.closedByUser) {
-        const delay = Math.min(500 * 2 ** this.retry++, 5000);
-        setTimeout(() => this.connect(), delay);
-      }
+      if (this.ws !== ws) return;
+      this.#handleClosed(e.code, e.reason);
     };
   }
 
+  /** Closes on purpose: no reconnect, and a pending reconnect is cancelled. */
   close() {
     this.closedByUser = true;
+    clearTimeout(this.reconnectTimer);
     clearInterval(this.pingTimer);
+    this.#watchNetwork(false);
     this.p2p.disable();
-    this.ws?.close(1000);
+    this.ws?.close(1000); // its close event still arrives and is reported, but does not reconnect
+  }
+
+  /** Detaches and closes the current socket, if any, so that none of its events can arrive later. */
+  #dropSocket() {
+    clearInterval(this.pingTimer);
+    const old = this.ws;
+    if (!old) return;
+    old.onopen = old.onmessage = old.onerror = old.onclose = null;
+    this.ws = null;
+    this.p2p.disable();
+    try { old.close(1000); } catch { /* already closed */ }
+  }
+
+  #handleClosed(code, reason) {
+    clearInterval(this.pingTimer);
+    this.ws = null;
+    this.p2p.disable();
+    this.emit('close', { code, reason });
+    if (this.autoReconnect && !this.closedByUser) this.#scheduleReconnect();
+  }
+
+  #scheduleReconnect() {
+    const delay = Math.min(500 * 2 ** this.retry++, 5000);
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => this.connect(), delay);
+    this.emit('reconnecting', { attempt: this.retry, delayMs: delay });
+  }
+
+  /** No data from the server for deadAfterMs (e.g. Wi-Fi dropped without a close): give up on this socket and reconnect. */
+  #declareDead() {
+    const ws = this.ws;
+    if (!ws) return;
+    ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+    try { ws.close(); } catch { /* ignore */ }
+    this.#handleClosed(4000, 'no data from server');
+  }
+
+  /** When the browser comes back online, retry at once instead of waiting out the backoff. */
+  #onOnline = () => {
+    if (this.closedByUser || !this.autoReconnect) return;
+    if (this.ws && this.ws.readyState !== WebSocket.CLOSED) return;
+    clearTimeout(this.reconnectTimer);
+    this.retry = 0;
+    this.connect();
+  };
+
+  #watchNetwork(on) {
+    if (typeof window === 'undefined') return;
+    window.removeEventListener('online', this.#onOnline);
+    if (on) window.addEventListener('online', this.#onOnline);
   }
 
   send(opcode, payload = new Uint8Array(0), flags = 0) {
@@ -92,7 +163,7 @@ export class GameSocket {
     let usedP2P = false;
     let bytesSent = msg.byteLength;
     if (this.transportMode === 'webrtc'
-      && [DrawOp.STROKE_START, DrawOp.STROKE_DELTAS, DrawOp.STROKE_END, DrawOp.CANVAS_CLEAR].includes(opcode)
+      && [DrawOp.STROKE_START, DrawOp.STROKE_DELTAS, DrawOp.STROKE_END, DrawOp.STROKE_UNDO, DrawOp.CANVAS_CLEAR].includes(opcode)
       && this.p2p.enabled && this.drawContext) {
       const { chain, step } = this.drawContext;
       const drawSeq = this.drawContext.seq = (this.drawContext.seq + 1) >>> 0;
@@ -113,7 +184,7 @@ export class GameSocket {
     this.stats.msgsOut++;
     const transport = usedP2P ? 'webrtc' : 'websocket';
     this.emit('transport', transport);
-    if ([DrawOp.STROKE_START, DrawOp.STROKE_DELTAS, DrawOp.STROKE_END, DrawOp.CANVAS_CLEAR].includes(opcode))
+    if ([DrawOp.STROKE_START, DrawOp.STROKE_DELTAS, DrawOp.STROKE_END, DrawOp.STROKE_UNDO, DrawOp.CANVAS_CLEAR].includes(opcode))
       this.emit('draw-transport', transport);
     return true;
   }
@@ -193,6 +264,7 @@ export class GameSocket {
   #startPing() {
     clearInterval(this.pingTimer);
     this.pingTimer = setInterval(() => {
+      if (this.now() - this.lastRxAt > this.deadAfterMs) { this.#declareDead(); return; }
       const p = new Uint8Array(8);
       new DataView(p.buffer).setFloat64(0, nowMs());
       this.send(SystemOp.PING_APP, p);
