@@ -62,10 +62,26 @@ export class DrawRenderer {
   }
 }
 
-/** Clear a canvas and redraw a full ordered message list (starts at the last clear). */
+/**
+ * Drops 'undo' messages and the messages of the strokes they removed.
+ * Walks backwards, so a stroke id that was reused after an undo is kept.
+ */
+export function visibleMessages(messages) {
+  const undone = new Set();
+  const out = [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.type === 'undo') { undone.add(m.strokeId); continue; }
+    if (m.strokeId !== undefined && undone.has(m.strokeId)) continue;
+    out.push(m);
+  }
+  return out.reverse();
+}
+
+/** Clear a canvas and redraw a full ordered message list (starts at the last clear, minus undone strokes). */
 export function replay(ctx, messages) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   const r = new DrawRenderer(ctx);
-  for (const m of messages) r.apply(m);
+  for (const m of visibleMessages(messages)) r.apply(m);
   return r;
 }

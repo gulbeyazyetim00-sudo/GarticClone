@@ -152,7 +152,7 @@ public sealed class RoomManager
             player.DisconnectedAt = null;
             _sessionIndex[newSessionId] = (normalizedId, playerId);
 
-            // Drawing aşamasındaysa kendi mevcut adım günlüğünden, değilse eski DeltaJournal'dan catch-up ver
+            //Drawing aşamasındaysa kendi mevcut adım günlüğünden, değilse eski DeltaJournal'dan catch-up ver
             DeltaRingBuffer? activeJournal = GetOwnCurrentStepJournalUnsafe(room, playerId);
             var catchUp = activeJournal is not null
                 ? activeJournal.GetCatchUp(lastAckSeq)
@@ -234,9 +234,6 @@ public sealed class RoomManager
         }
     }
 
-    /// <summary>
-    /// Gülbeyaz'ın çizim modülü için: Geçerli (chain, step) günlüğüne çizim paketini kaydeder.
-    /// </summary>
     public (Room? Room, byte ChainId, byte Step, uint Seq, string? Error) RecordStroke(
         string sessionId, byte[] payload, bool isStrokeStart = false, bool isClear = false)
     {
@@ -267,9 +264,6 @@ public sealed class RoomManager
         }
     }
 
-    /// <summary>
-    /// Gülbeyaz'ın DrawFetch (0x13) yetki kontrolü: Sadece bitmiş adımlara veya oyuncunun kendi aktif adımına izin verir.
-    /// </summary>
     public bool TryGetJournalForFetch(
         string sessionId, byte chainId, byte step, out DeltaRingBuffer? journal, out string? error)
     {
@@ -309,9 +303,7 @@ public sealed class RoomManager
         }
     }
 
-    /// <summary>
-    /// 1 saniyelik timer tarafından çağrılır; süresi dolan odaları sonraki tura geçirir.
-    /// </summary>
+    //timer tarafından çağrılır; süresi dolan odaları sonraki tura geçirir.
     public List<PhaseTransitionResult> AdvanceExpiredRooms(DateTimeOffset? now = null)
     {
         var transitions = new List<PhaseTransitionResult>();
@@ -374,8 +366,6 @@ public sealed class RoomManager
 
         return evicted;
     }
-
-    // Eski testler için korunan metot
     public uint? RecordDrawingDelta(string sessionId, byte[] deltaPayload)
     {
         if (!TryGetSessionRoom(sessionId, out var room, out _))

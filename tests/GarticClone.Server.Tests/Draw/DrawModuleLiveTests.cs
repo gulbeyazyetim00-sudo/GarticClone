@@ -260,4 +260,46 @@ public class DrawModuleLiveTests
             await app.StopAsync();
         }
     }
+
+    [Test("undo is journaled and relayed with its own seq, acked to the drawer, and a bad length is rejected")]
+    public async Task Undo()
+    {
+        var app = StartServer();
+        var players = await GameClient.SetUpDrawingStepAsync(app.Port, 2);
+        try
+        {
+            var (a, b) = (players[0], players[1]);
+            byte[] undo = [0x00, 0x01]; // stroke id 1, the stroke drawn below
+
+            await a.SendAsync(DrawOp.StrokeStart, Start);
+            await a.SendAsync(DrawOp.StrokeEnd, End);
+            await a.WaitForAsync(DrawOp.DrawAck); // StrokeEnd -> seq 2
+
+            await a.SendAsync(DrawOp.StrokeUndo, undo);
+            var ack = await a.WaitForAsync(DrawOp.DrawAck);
+            Assert.Equal(3u, BinaryPrimitives.ReadUInt32BigEndian(ack.Payload.Span), "undo takes the next journal seq and is acked");
+
+            var relayed = ParseRelay(await b.WaitForAsync(DrawOp.StrokeUndo));
+            Assert.Equal(a.DrawingChainId, relayed.Chain);
+            Assert.Equal((byte)1, relayed.Step);
+            Assert.Equal(3u, relayed.Seq);
+            Assert.SequenceEqual(undo, relayed.Payload);
+            Assert.False(a.HasReceived(DrawOp.StrokeUndo), "sender must not get its own undo back");
+
+            // The journal keeps the undo as its own entry (opcode | flags | payload) after the stroke.
+            await a.SendAsync(DrawOp.DrawFetch, Fetch(a.DrawingChainId, 1, 0));
+            var journal = ParseDump(await a.WaitForAsync(DrawOp.DrawDump), out _, out _);
+            Assert.Equal(3, journal.Count);
+            Assert.Equal(DrawOp.StrokeUndo, journal[2].Entry[0]);
+
+            // Wrong size.
+            await a.SendAsync(DrawOp.StrokeUndo, new byte[1]);
+            Assert.Equal("INVALID_DRAW", await a.WaitForErrorAsync());
+        }
+        finally
+        {
+            await DisposeAll(players);
+            await app.StopAsync();
+        }
+    }
 }

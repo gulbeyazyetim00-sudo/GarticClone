@@ -37,7 +37,7 @@ public sealed class SessionModule : IModule
         var (room, player) = Rooms.CreateRoom(
             ctx.Session.Id,
             name,
-            req?.MaxPlayers ?? 8,
+            req?.MaxPlayers ?? 20,
             req?.RoundDurationSec ?? 60,
             req?.TextDurationSec ?? 30);
 
@@ -180,9 +180,7 @@ public sealed class SessionModule : IModule
             BroadcastTransition(sessions, transition);
     }
 
-    /// <summary>
-    /// ServerApp içindeki 1 saniyelik timer tarafından çağrılır.
-    /// </summary>
+    //ServerApp içindeki timer tarafından çağrılır.
     public void TickDeadlines(SessionRegistry sessions)
     {
         var transitions = Rooms.AdvanceExpiredRooms();
@@ -194,7 +192,7 @@ public sealed class SessionModule : IModule
     {
         var room = transition.Room;
 
-        // Kural: Reveal aşamasında GameResult, PhaseChanged'den ÖNCE gönderilir
+        //Kural: Reveal aşamasında GameResult, PhaseChanged'den ÖNCE gönderilir
         if (transition.GameResult is not null)
         {
             sessions.Broadcast(

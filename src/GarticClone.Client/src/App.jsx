@@ -16,7 +16,7 @@ const SERVER_URL = import.meta.env.VITE_WS_URL
     : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`)
 
 function Screen({ game, state }) {
-  if (state.syncing) return <div className="card"><p className="muted">Rejoining your room…</p></div>
+  if (state.syncing) return <div className="card center"><p className="muted">Rejoining your room…</p></div>
   switch (state.phase) {
     case 'Lobby': return <Lobby game={game} state={state} />
     case 'Prompting':
@@ -41,11 +41,16 @@ export default function App() {
   return (
     <div className="app">
       <Hud game={game} conn={state.conn} roomId={state.roomId} />
-      {state.conn === 'closed' && <div className="warn">Connection lost, retrying…</div>}
-      {state.notices.map((n) => (
-        <div key={n.id} className="notice" onClick={() => game.dismissNotice(n.id)}>{n.text}</div>
-      ))}
-      <Screen game={game} state={state} />
+      <main className="screen">
+        <Screen game={game} state={state} />
+      </main>
+      {/* messages float over the page so they never push the layout and cause scrolling */}
+      <div className="toasts">
+        {state.conn === 'closed' && <div className="toast warn">Connection lost, retrying…</div>}
+        {state.notices.map((n) => (
+          <div key={n.id} className="toast" onClick={() => game.dismissNotice(n.id)}>{n.text}</div>
+        ))}
+      </div>
     </div>
   )
 }

@@ -47,9 +47,6 @@ public sealed class DeltaRingBuffer
         get { lock (_lock) return _totalBytes; }
     }
 
-    /// <summary>
-    /// Son CanvasClear işleminden sonra en az 1 StrokeStart geldiyse true döner.
-    /// </summary>
     public bool HasStrokeStartSinceClear
     {
         get { lock (_lock) return _hasStrokeStartSinceClear; }
@@ -61,10 +58,8 @@ public sealed class DeltaRingBuffer
         return seq;
     }
 
-    /// <summary>
-    /// Byte limitini (1 MiB) kontrol ederek paketi ekler.
-    /// isClear == true ise önce tamponu temizler, sonra temizleme paketini ekler.
-    /// </summary>
+    //Byte limitini (1 MiB) kontrol ederek paketi ekler.
+    //isClear == true ise önce tamponu temizler, sonra temizleme paketini ekler.
     public bool TryAppend(byte[] payload, bool isStrokeStart, bool isClear, out uint seq)
     {
         lock (_lock)

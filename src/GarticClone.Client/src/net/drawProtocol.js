@@ -4,6 +4,7 @@
 //  C->S  STROKE_DELTAS 0x11: strokeId u16 | originX u16 | originY u16 | n u8 | n*(dx i8, dy i8)
 //  C->S  STROKE_END    0x12: strokeId u16                                                  (2 B)
 //  C->S  DRAW_FETCH    0x13: chain u8 | step u8 | afterSeq u32
+//  C->S  STROKE_UNDO   0x14: strokeId u16                                                  (2 B)
 //  C->S  CANVAS_CLEAR  0x1F: (empty)
 //  S->C  relay of 0x10/0x11/0x12/0x1F: chain u8 | step u8 | seq u32 | <client payload>
 //  S->C  DRAW_DUMP     0x1C: chain u8 | step u8 | count u32 | count * (seq u32 | len u16 | entry)
@@ -15,6 +16,7 @@ export const DrawOp = Object.freeze({
   STROKE_DELTAS: 0x11,
   STROKE_END: 0x12,
   DRAW_FETCH: 0x13,
+  STROKE_UNDO: 0x14,
   DRAW_DUMP: 0x1c,
   DRAW_ACK: 0x1d,
   CANVAS_CLEAR: 0x1f,
@@ -24,7 +26,33 @@ export const isDrawOp = (op) => op >= 0x10 && op <= 0x1f;
 export const MAX_POINTS_PER_BATCH = 255;
 export const CANVAS_W = 800;
 export const CANVAS_H = 600;
-export const PALETTE = ['#111111', '#ffffff', '#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa'];
+// The wire carries the color as one byte (an index into PALETTE), so there are exactly 256 colors.
+// Entries 0-7 are the quick swatches (unchanged); then a 6x6x6 color cube; then 32 greys.
+const BASE_COLORS = ['#111111', '#ffffff', '#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa'];
+const hex2 = (n) => n.toString(16).padStart(2, '0');
+function buildPalette() {
+  const out = [...BASE_COLORS];
+  const levels = [0, 51, 102, 153, 204, 255];
+  for (const r of levels) for (const g of levels) for (const b of levels) out.push(`#${hex2(r)}${hex2(g)}${hex2(b)}`);
+  for (let i = 0; i < 32; i++) { const v = Math.round((255 * (i + 1)) / 33); out.push(`#${hex2(v)}${hex2(v)}${hex2(v)}`); }
+  return out;
+}
+export const PALETTE = buildPalette();
+const PALETTE_RGB = PALETTE.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+
+/** Index of the palette color closest to a #rrggbb color (what a color picker value is snapped to). */
+export function nearestPaletteIndex(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '');
+  if (!m) return 0;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  let best = 0;
+  let bestD = Infinity;
+  PALETTE_RGB.forEach(([pr, pg, pb], i) => {
+    const d = (pr - r) ** 2 + (pg - g) ** 2 + (pb - b) ** 2;
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  return best;
+}
 
 export function encodeStrokeStart({ strokeId, color, thickness, x, y }) {
   const b = new Uint8Array(8);
@@ -58,6 +86,12 @@ export function encodeStrokeEnd(strokeId) {
   return b;
 }
 
+export function encodeStrokeUndo(strokeId) {
+  const b = new Uint8Array(2);
+  new DataView(b.buffer).setUint16(0, strokeId);
+  return b;
+}
+
 export function encodeDrawFetch(chain, step, afterSeq) {
   const b = new Uint8Array(6);
   const v = new DataView(b.buffer);
@@ -85,6 +119,9 @@ export function decodeDrawPayload(opcode, p) {
     case DrawOp.STROKE_END:
       if (p.byteLength !== 2) throw new RangeError('bad STROKE_END length');
       return { type: 'end', strokeId: v.getUint16(0) };
+    case DrawOp.STROKE_UNDO:
+      if (p.byteLength !== 2) throw new RangeError('bad STROKE_UNDO length');
+      return { type: 'undo', strokeId: v.getUint16(0) };
     case DrawOp.CANVAS_CLEAR:
       return { type: 'clear' };
     default:

@@ -45,9 +45,7 @@ public sealed class ChainStep
         AuthorName = authorName;
     }
 
-    /// <summary>
-    /// Bellek tasarrufu için ilk çizim paketi geldiğinde günlüğü (lazy) oluşturur.
-    /// </summary>
+    //Bellek tasarrufu için ilk çizim paketi geldiğinde günlüğü oluşturur
     public DeltaRingBuffer GetOrCreateJournal(int capacity, int maxBytes)
     {
         Journal ??= new DeltaRingBuffer(capacity, maxBytes);
@@ -94,18 +92,18 @@ public sealed class Room
     public int RoundIndex { get; set; }
     public DateTimeOffset? PhaseDeadline { get; set; }
 
-    // 0-tabanlı adım indeksi (Prompting = 0, Drawing = 1, Guessing = 2...)
+    //0-tabanlı adım indeksi (Prompting = 0, Drawing = 1, Guessing = 2...)
     public int CurrentStep => RoundIndex > 0 ? RoundIndex - 1 : -1;
 
     public Dictionary<string, PlayerState> Players { get; } = new();
     public Dictionary<string, string> KnownPlayerNames { get; } = new();
     public Dictionary<string, string> CurrentRoundSubmissions { get; } = new();
 
-    // v2: Oyun başında dondurulan koltuklar ve zincirler
+    //v2: Oyun başında dondurulan koltuklar ve zincirler
     public List<string> Seats { get; } = new();
     public List<ChainState> Chains { get; } = new();
 
-    // Eski testlerin (RecordDrawingDelta) kırılmaması için korunan oda düzeyi tampon
+    //Eski testlerin (RecordDrawingDelta) kırılmaması için korunan oda düzeyi tampon
     public DeltaRingBuffer DeltaJournal { get; } = new(capacity: 500);
 
     public Room(string roomId, string hostPlayerId, int maxPlayers, int roundDurationSec, int textDurationSec = 30)
@@ -132,9 +130,7 @@ public sealed class Room
         return remaining <= 0 ? 0 : (int)Math.Ceiling(remaining);
     }
 
-    /// <summary>
-    /// Formül: step s'de koltuk p'deki oyuncu chain (p - s) mod N üzerinde çalışır.
-    /// </summary>
+    //Formül: step s'de koltuk p'deki oyuncu chain (p - s) mod N üzerinde çalışır
     public byte GetChainForSeatUnsafe(int seatIndex, int step)
     {
         int n = Seats.Count;
@@ -149,9 +145,7 @@ public sealed class Room
             .Select(p => new PlayerDto(p.PlayerId, p.Name, p.PlayerId == HostPlayerId, p.IsConnected, p.HasSubmitted))
             .ToList();
 
-    /// <summary>
-    /// Yeni oyun başlatırken bağlı oyuncuları koltuklara dondurur ve N zincir oluşturur.
-    /// </summary>
+    //Yeni oyun başlatırken bağlı oyuncuları koltuklara dondurur ve N zincir oluşturur
     public void StartNewGameUnsafe(DateTimeOffset now)
     {
         Seats.Clear();
@@ -172,9 +166,7 @@ public sealed class Room
         BeginStepUnsafe(step: 0, GamePhase.Prompting, now);
     }
 
-    /// <summary>
-    /// Mevcut adımın sonuçlarını zincirlere işler (carry-forward dahil), sonra sonraki adıma geçer.
-    /// </summary>
+    //Mevcut adımın sonuçlarını zincirlere işler (carry-forward dahil), sonra sonraki adıma geçer
     public GamePhase AdvancePhaseUnsafe(DateTimeOffset now)
     {
         if (Phase == GamePhase.Lobby)
@@ -244,7 +236,7 @@ public sealed class Room
                 }
                 else
                 {
-                    // Adım 0 boş kaldıysa sunucu kelime listesinden rastgele prompt atar
+                    //Adım 0 boş kaldıysa sunucu kelime listesinden rastgele prompt atar
                     entry.Text = DefaultPrompts[Random.Shared.Next(DefaultPrompts.Length)];
                     entry.CarriedForward = true;
                 }
@@ -269,9 +261,7 @@ public sealed class Room
         }
     }
 
-    /// <summary>
-    /// Belirtilen adım için zincirdeki en son geçerli girdiyi bulur (carry-forward varsa geriye bakar).
-    /// </summary>
+    //Belirtilen adım için zincirdeki en son geçerli girdiyi bulur (carry-forward varsa geriye bakar)
     public AssignmentInputDto GetInputForStepUnsafe(byte chainId, int currentStep)
     {
         if (currentStep <= 0)
@@ -297,7 +287,7 @@ public sealed class Room
             }
             else
             {
-                // Prompting (step 0) her zaman metne sahiptir (boşsa sunucu doldurdu)
+                //Prompting (step 0) her zaman metne sahiptir (boşsa sunucu doldurdu)
                 if ((!prev.CarriedForward || s == 0) && !string.IsNullOrEmpty(prev.Text))
                 {
                     return new AssignmentInputDto(
