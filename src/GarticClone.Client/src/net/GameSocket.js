@@ -43,6 +43,8 @@ export class GameSocket {
     this.listeners = new Map();
     this.pingTimer = null;
     this.drawContext = null;
+    this.transportMode = 'websocket';
+    this.p2pRoomId = null;
     this.p2p = new P2PTransport(this);
     this.stats = {
       bytesIn: 0, bytesOut: 0, msgsIn: 0, msgsOut: 0,
@@ -159,7 +161,9 @@ export class GameSocket {
       timestamp: Math.round(nowMs()) >>> 0,
     });
     let usedP2P = false;
-    if ([DrawOp.STROKE_START, DrawOp.STROKE_DELTAS, DrawOp.STROKE_END, DrawOp.STROKE_UNDO, DrawOp.CANVAS_CLEAR].includes(opcode)
+    let bytesSent = msg.byteLength;
+    if (this.transportMode === 'webrtc'
+      && [DrawOp.STROKE_START, DrawOp.STROKE_DELTAS, DrawOp.STROKE_END, DrawOp.STROKE_UNDO, DrawOp.CANVAS_CLEAR].includes(opcode)
       && this.p2p.enabled && this.drawContext) {
       const { chain, step } = this.drawContext;
       const drawSeq = this.drawContext.seq = (this.drawContext.seq + 1) >>> 0;
@@ -168,15 +172,20 @@ export class GameSocket {
       p2pPayload[1] = step;
       new DataView(p2pPayload.buffer).setUint32(2, drawSeq);
       p2pPayload.set(payload, 6);
-      usedP2P = this.p2p.send(encodeMessage({
+      const p2pMessage = encodeMessage({
         opcode, flags, payload: p2pPayload,
         seq: msg.seq, timestamp: msg.timestamp,
-      }));
+      });
+      usedP2P = this.p2p.send(p2pMessage);
+      if (usedP2P) bytesSent = p2pMessage.byteLength;
     }
-    this.ws.send(msg);
-    this.stats.bytesOut += msg.byteLength;
+    if (!usedP2P) this.ws.send(msg);
+    this.stats.bytesOut += bytesSent;
     this.stats.msgsOut++;
-    this.emit('transport', usedP2P ? 'webrtc+websocket' : 'websocket');
+    const transport = usedP2P ? 'webrtc' : 'websocket';
+    this.emit('transport', transport);
+    if ([DrawOp.STROKE_START, DrawOp.STROKE_DELTAS, DrawOp.STROKE_END, DrawOp.STROKE_UNDO, DrawOp.CANVAS_CLEAR].includes(opcode))
+      this.emit('draw-transport', transport);
     return true;
   }
 
@@ -203,8 +212,24 @@ export class GameSocket {
   ackDrawSeq(seq) {
     if (this.drawContext && seq > this.drawContext.seq) this.drawContext.seq = seq;
   }
-  enableP2P(roomId) { this.p2p.enable(roomId); }
-  disableP2P() { this.p2p.disable(); }
+  enableP2P(roomId) {
+    this.p2pRoomId = roomId;
+    if (this.transportMode === 'webrtc') this.p2p.enable(roomId);
+    else this.p2p.disable();
+  }
+  disableP2P() {
+    this.p2pRoomId = null;
+    this.p2p.disable();
+  }
+  setTransportMode(mode) {
+    if (mode !== 'webrtc' && mode !== 'websocket') throw new RangeError(`unsupported transport mode: ${mode}`);
+    if (mode === this.transportMode) return;
+
+    this.transportMode = mode;
+    if (mode === 'webrtc' && this.p2pRoomId) this.p2p.enable(this.p2pRoomId);
+    else this.p2p.disable();
+    this.emit('transport-mode', mode);
+  }
 
   #onData(data) {
     const bytes = new Uint8Array(data);

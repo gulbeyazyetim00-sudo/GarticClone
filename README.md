@@ -23,6 +23,28 @@ dotnet run --project tests/GarticClone.Server.Tests -- Frame # tests whose name 
 
 Endpoints: `ws://localhost:8080/ws` · `GET /health` · `GET /telemetry`
 
+## Drawing transport benchmark
+
+The HUD button switches drawing between WebSocket relay and direct WebRTC P2P.
+WebRTC falls back to WebSocket until every peer data channel is ready. In direct
+P2P mode, drawing packets bypass the server journal, so they are not available
+for server-based replay after reconnect; the HUD marks this experimental mode.
+
+## Deploy to Render
+
+The root `Dockerfile` builds the Vite client and .NET server into one image. The
+server serves the client and WebSocket endpoint on the same Render web service;
+the browser automatically uses `wss://<your-render-host>/ws` in production.
+
+1. Create a Render Web Service from this repository and choose **Docker** as the
+   runtime (or deploy the included `render.yaml` Blueprint).
+2. Keep the Dockerfile path as `./Dockerfile`. Render provides the `PORT`
+   environment variable, which the server reads automatically.
+3. Use `/health` as the health check path. It is already set in `render.yaml`.
+
+The Render free instance may spin down while idle. In-memory rooms are not
+persistent and will be lost when the service restarts or redeploys.
+
 ## Folder structure
 
 ```

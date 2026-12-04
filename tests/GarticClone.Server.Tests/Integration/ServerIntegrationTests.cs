@@ -184,4 +184,40 @@ public class ServerIntegrationTests
         }
         finally { await app.StopAsync(); }
     }
+
+    [Test("static frontend serves the SPA entry point and binary assets")]
+    public async Task StaticFrontend()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"gartic-static-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(root, "assets"));
+        await File.WriteAllTextAsync(Path.Combine(root, "index.html"), "<main>ready</main>");
+        byte[] asset = [0, 1, 255, 13];
+        await File.WriteAllBytesAsync(Path.Combine(root, "assets", "logo.png"), asset);
+
+        var app = ServerApp.Start(new ServerConfig
+        {
+            Host = IPAddress.Loopback,
+            Port = 0,
+            HeartbeatInterval = TimeSpan.FromMinutes(1),
+            StaticRoot = root,
+        });
+        try
+        {
+            using var http = new HttpClient();
+            var index = await http.GetStringAsync($"http://127.0.0.1:{app.Port}/");
+            Assert.Equal("<main>ready</main>", index);
+
+            var response = await http.GetAsync($"http://127.0.0.1:{app.Port}/assets/logo.png");
+            Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+            Assert.SequenceEqual(asset, await response.Content.ReadAsByteArrayAsync());
+
+            var invalidPath = await http.GetAsync($"http://127.0.0.1:{app.Port}/%00");
+            Assert.Equal(HttpStatusCode.BadRequest, invalidPath.StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
