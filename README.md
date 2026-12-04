@@ -25,10 +25,10 @@ Endpoints: `ws://localhost:8080/ws` · `GET /health` · `GET /telemetry`
 
 ## Drawing transport benchmark
 
-The HUD button switches drawing between WebSocket relay and direct WebRTC P2P.
-WebRTC falls back to WebSocket until every peer data channel is ready. In direct
-P2P mode, drawing packets bypass the server journal, so they are not available
-for server-based replay after reconnect; the HUD marks this experimental mode.
+The HUD button switches drawing between WebSocket relay and WebRTC P2P. WebRTC
+falls back to WebSocket until every peer data channel is ready. When P2P is
+available, strokes are sent directly to peers and mirrored to the server so
+replay, reconnection, and reveal continue to use the server journal.
 
 ## Deploy to Render
 

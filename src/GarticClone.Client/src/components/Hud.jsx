@@ -41,7 +41,7 @@ export default function Hud({ game, conn, roomId }) {
         Switch to {transportMode === 'webrtc' ? 'WebSocket' : 'WebRTC P2P'}
       </button>
       {lastDrawTransport && <span>Last draw · {lastDrawTransport}</span>}
-      {transportMode === 'webrtc' && <span title="Direct WebRTC drawing bypasses the server journal">P2P test mode · no server draw history</span>}
+      {transportMode === 'webrtc' && <span title="Drawings go directly to peers and are mirrored to the server journal">P2P + server history</span>}
       <span>RTT {h.rtt != null ? h.rtt.toFixed(0) + ' ms' : '–'}</span>
       <span>↓ {h.inKB.toFixed(1)} KB/s</span>
       <span>↑ {h.outKB.toFixed(1)} KB/s</span>
