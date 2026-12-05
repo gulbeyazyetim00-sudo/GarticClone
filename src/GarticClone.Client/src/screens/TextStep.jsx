@@ -23,20 +23,23 @@ export default function TextStep({ game, state }) {
 
   const input = a.input
   const showsDrawing = a.kind === 'Guessing' && input.type === 'strokes'
+  // A guess step on a chain with no drawing at all: nothing to describe, so the player writes a prompt.
+  const noDrawings = a.kind === 'Guessing' && input.type !== 'strokes'
+  const writesPrompt = a.kind === 'Prompting' || noDrawings
+  const earlierDrawing = showsDrawing && input.sourceStep < a.step - 1 // the drawing just before was skipped
   return (
     <div className={'card ' + (showsDrawing ? 'fill' : 'center')}>
       <div className="step-head">
-        <h2>{a.kind === 'Prompting' ? 'Write a prompt' : 'What is this?'}</h2>
+        <h2>{writesPrompt ? 'Write a prompt' : 'What is this?'}</h2>
         <Countdown deadlineAt={state.deadlineAt} />
       </div>
-      {a.kind === 'Prompting' && <p className="muted">Write something for the next player to draw.</p>}
+      {noDrawings && <p className="bubble">There are no previous drawings on the chain.</p>}
+      {writesPrompt && <p className="muted">Write something for the next player to draw.</p>}
+      {earlierDrawing && <p className="muted small">The last drawing was skipped, so this is an earlier one from the chain.</p>}
       {showsDrawing && <StrokeView game={game} chainId={a.chainId} step={input.sourceStep} lastSeq={input.lastSeq} />}
-      {a.kind === 'Guessing' && input.type === 'text' && (
-        <p className="bubble">Nobody drew the last step. Previous text: “{input.text}”</p>
-      )}
       <div className="row">
         <textarea className="grow" rows={2} value={text} maxLength={MAX} onChange={(e) => setText(e.target.value)}
-          placeholder={a.kind === 'Prompting' ? 'A cat riding a skateboard…' : 'Describe what you see…'} />
+          placeholder={writesPrompt ? 'A cat riding a skateboard…' : 'Describe what you see…'} />
         <button disabled={!text.trim()} onClick={() => game.submit(text)}>Submit</button>
       </div>
     </div>

@@ -298,4 +298,93 @@ public class SessionModuleTests
         Assert.True(transition is not null);
         Assert.Equal(GamePhase.Drawing, transition!.NewPhase);
     }
+
+    [Test("skipped drawing with no earlier drawing on the chain: the guesser gets 'none' and writes a prompt")]
+    public void SkippedDrawingWithNoEarlierDrawing()
+    {
+        var manager = new RoomManager();
+        var (room, _) = manager.CreateRoom("c0", "P0", maxPlayers: 8, roundDurationSec: 60);
+        manager.JoinRoom("c1", room.RoomId, "P1");
+        manager.JoinRoom("c2", room.RoomId, "P2");
+        manager.StartGame("c0");
+        for (int p = 0; p < 3; p++) manager.SubmitPhase($"c{p}", $"Prompt-{p}");
+
+        // Step 1 (Drawing): seat 1 holds chain 0 and draws nothing; the others draw.
+        manager.RecordStroke("c0", [1], isStrokeStart: true);
+        manager.RecordStroke("c2", [1], isStrokeStart: true);
+        manager.SubmitPhase("c0", "");
+        manager.SubmitPhase("c1", "");
+        manager.SubmitPhase("c2", "", out var guessingStep);
+
+        // Step 2 (Guessing): seat 2 holds chain 0, which has no drawing at all.
+        var transition = Assert.NotNull(guessingStep);
+        Assert.Equal("none", transition.Assignments.Single(a => a.SessionId == "c2").Payload.Input.Type);
+        // The other two guessers get the drawings drawn for them.
+        Assert.Equal("strokes", transition.Assignments.Single(a => a.SessionId == "c0").Payload.Input.Type);
+        Assert.Equal("strokes", transition.Assignments.Single(a => a.SessionId == "c1").Payload.Input.Type);
+    }
+
+    [Test("skipped drawing: the next guesser gets the earlier drawing on the chain")]
+    public void SkippedDrawingGetsEarlierDrawing()
+    {
+        var manager = new RoomManager();
+        var (room, _) = manager.CreateRoom("c0", "P0", maxPlayers: 8, roundDurationSec: 60);
+        for (int i = 1; i < 5; i++) manager.JoinRoom($"c{i}", room.RoomId, $"P{i}");
+        manager.StartGame("c0");
+        for (int p = 0; p < 5; p++) manager.SubmitPhase($"c{p}", $"Prompt-{p}");
+
+        // Step 1 (Drawing): everyone draws. Step 2 (Guessing): everyone guesses.
+        for (int p = 0; p < 5; p++) manager.RecordStroke($"c{p}", [1], isStrokeStart: true);
+        for (int p = 0; p < 5; p++) manager.SubmitPhase($"c{p}", "");
+        for (int p = 0; p < 5; p++) manager.SubmitPhase($"c{p}", $"Guess-{p}");
+
+        // Step 3 (Drawing): seat 3 holds chain 0 and draws nothing; the others draw.
+        for (int p = 0; p < 5; p++)
+            if (p != 3) manager.RecordStroke($"c{p}", [1], isStrokeStart: true);
+        PhaseTransitionResult? step4 = null;
+        for (int p = 0; p < 5; p++)
+        {
+            manager.SubmitPhase($"c{p}", "", out var tr);
+            if (tr is not null) step4 = tr;
+        }
+
+        // Step 4 (Guessing): seat 4 holds chain 0. Its step-3 drawing was skipped, so it gets the step-1 drawing.
+        var transition = Assert.NotNull(step4);
+        var input = transition.Assignments.Single(a => a.SessionId == "c4").Payload.Input;
+        Assert.Equal("strokes", input.Type);
+        Assert.Equal(1, input.SourceStep ?? -1);
+        Assert.True(input.CarriedForward);
+        // Seat 0 holds chain 1 and gets the drawing from the step just before, so it is not carried forward.
+        Assert.True(!transition.Assignments.Single(a => a.SessionId == "c0").Payload.Input.CarriedForward);
+    }
+
+    [Test("skipped guess: the next drawer gets the earlier prompt, not an earlier drawing")]
+    public void SkippedGuessGetsEarlierPrompt()
+    {
+        var manager = new RoomManager();
+        var (room, _) = manager.CreateRoom("c0", "P0", maxPlayers: 8, roundDurationSec: 60);
+        for (int i = 1; i < 4; i++) manager.JoinRoom($"c{i}", room.RoomId, $"P{i}");
+        manager.StartGame("c0");
+        for (int p = 0; p < 4; p++) manager.SubmitPhase($"c{p}", $"Prompt-{p}");
+        for (int p = 0; p < 4; p++) manager.RecordStroke($"c{p}", [1], isStrokeStart: true);
+        for (int p = 0; p < 4; p++) manager.SubmitPhase($"c{p}", "");
+
+        // Step 2 (Guessing): seat 2 holds chain 0 and writes nothing.
+        PhaseTransitionResult? step3 = null;
+        for (int p = 0; p < 4; p++)
+        {
+            manager.SubmitPhase($"c{p}", p == 2 ? "" : $"Guess-{p}", out var tr);
+            if (tr is not null) step3 = tr;
+        }
+
+        // Step 3 (Drawing): seat 3 holds chain 0, so it gets the step-0 prompt instead of the step-1 drawing.
+        var transition = Assert.NotNull(step3);
+        var input = transition.Assignments.Single(a => a.SessionId == "c3").Payload.Input;
+        Assert.Equal("text", input.Type);
+        Assert.Equal("Prompt-0", input.Text);
+        Assert.Equal(0, input.SourceStep ?? -1);
+        Assert.True(input.CarriedForward);
+        // Seat 0 holds chain 1 and gets the guess written just before it.
+        Assert.Equal("Guess-3", transition.Assignments.Single(a => a.SessionId == "c0").Payload.Input.Text);
+    }
 }

@@ -12,6 +12,9 @@ export default function DrawStep({ game, state }) {
       <div className="step-head">
         <h2>Draw</h2>
         <p className="prompt grow" title={prompt}>{prompt}</p>
+        {input.type === 'text' && input.sourceStep < a.step - 1 && (
+          <span className="badge" title="The prompt or guess just before was skipped, so this is an earlier one from the chain">earlier prompt</span>
+        )}
         {!state.streamingEnabled && <span className="badge" title="The server has no drawing module yet">strokes not shared</span>}
         <Countdown deadlineAt={state.deadlineAt} />
         <button onClick={() => game.submit('')}>Done</button>

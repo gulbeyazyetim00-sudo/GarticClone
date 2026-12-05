@@ -24,6 +24,9 @@ export default function Reveal({ game, state }) {
   const chain = chains[c]
   const s = Math.min(pos.s, chain.steps.length - 1)
   const step = chain.steps[s]
+  // A guess written on a chain with no drawing was really a prompt.
+  const hasEarlierDrawing = chain.steps.slice(0, s).some((x) => x.kind === 'Drawing' && !x.carriedForward && x.lastSeq > 0)
+  const label = step.kind === 'Guessing' && !hasEarlierDrawing ? 'prompt' : (KIND_LABEL[step.kind] ?? step.kind)
   const atStart = c === 0 && s === 0
   const atEnd = c === chains.length - 1 && s === chain.steps.length - 1
 
@@ -42,7 +45,7 @@ export default function Reveal({ game, state }) {
         <button disabled={atEnd} onClick={next}>Next ▶</button>
       </div>
       <div className="step-author">
-        {step.authorName} · {KIND_LABEL[step.kind] ?? step.kind}
+        {step.authorName} · {label}
         {step.carriedForward && step.step === 0 && step.text ? ' (default prompt)' : ''}
       </div>
       <div className="reveal-view">

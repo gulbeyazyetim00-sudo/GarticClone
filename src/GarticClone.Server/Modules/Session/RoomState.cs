@@ -261,21 +261,25 @@ public sealed class Room
         }
     }
 
-    //Belirtilen adım için zincirdeki en son geçerli girdiyi bulur (carry-forward varsa geriye bakar)
+    //Zincirde bu adımın girdisini bulur. Çizim adımı metin (istem), tahmin adımı çizim bekler
+    //Önceki adım boş geçildiyse aynı türden en son geçerli girdi verilir (daha eski bir istem veya çizim)
+    //Zincirde hiç çizim yoksa tahmin adımı "none" alır ve oyuncu bir istem yazar
     public AssignmentInputDto GetInputForStepUnsafe(byte chainId, int currentStep)
     {
-        if (currentStep <= 0)
+        var steps = Chains[chainId].Steps;
+        if (currentStep <= 0 || currentStep >= steps.Count)
             return new AssignmentInputDto("none", null, null, null, false);
 
-        var steps = Chains[chainId].Steps;
+        bool wantsDrawing = steps[currentStep].Kind == GamePhase.Guessing;
+
         for (int s = currentStep - 1; s >= 0; s--)
         {
             var prev = steps[s];
             bool isLastStep = (s == currentStep - 1);
 
-            if (prev.Kind == GamePhase.Drawing)
+            if (wantsDrawing)
             {
-                if (!prev.CarriedForward && prev.HasValidDrawingInput)
+                if (prev.Kind == GamePhase.Drawing && !prev.CarriedForward && prev.HasValidDrawingInput)
                 {
                     return new AssignmentInputDto(
                         Type: "strokes",
