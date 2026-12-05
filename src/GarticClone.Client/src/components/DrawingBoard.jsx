@@ -12,6 +12,7 @@ import { BATCH_RATES, DEFAULT_BATCH_RATE, tickIntervalMs } from '../net/batching
 const SMOOTHING_DEFAULT = false // off: lines are sent exactly as drawn
 let rememberedSmoothing = SMOOTHING_DEFAULT // keeps the player's choice across steps
 let rememberedRate = DEFAULT_BATCH_RATE      // batching rate (Hz), also kept across steps
+let rememberedDeflate = false                // Deflate for stroke batches, off by default
 
 /** Interactive canvas for the current Drawing step. Strokes are sent live as start / delta batches / end. */
 export default function DrawingBoard({ game, chainId, step, disabled }) {
@@ -34,6 +35,8 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
   const [smooth, setSmooth] = useState(rememberedSmoothing)
   const [stats, setStats] = useState({ samples: 0, dropped: 0 })
   const [rate, setRate] = useState(rememberedRate)
+  const [deflate, setDeflate] = useState(rememberedDeflate)
+  const [saved, setSaved] = useState(null)
   const [measuredHz, setMeasuredHz] = useState(null)
 
   // Own strokes are drawn locally; this only applies journal entries that came back from the server
@@ -61,6 +64,7 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
 
   useEffect(() => { encRef.current.smoothing = smooth; rememberedSmoothing = smooth }, [smooth])
   useEffect(() => { rateRef.current = rate; rememberedRate = rate }, [rate])
+  useEffect(() => { game.compressor.enabled = deflate; rememberedDeflate = deflate }, [game, deflate])
 
   // Ctrl/Cmd+Z, unless the user is typing in a form control.
   useEffect(() => {
@@ -135,6 +139,8 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
     const { start, ticks } = tickInfoRef.current
     const secs = (performance.now() - start) / 1000
     if (secs > 0.4) setMeasuredHz(ticks / secs)
+    const c = game.compressor.stats
+    if (c.rawBytes) setSaved(Math.round(100 * (1 - c.sentBytes / c.rawBytes)))
   }
 
   const clear = () => {
@@ -174,6 +180,10 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
           </select>
         </label>
         {measuredHz && <span className="muted small" title="Measured over your last stroke">~{measuredHz.toFixed(0)} Hz</span>}
+        <label className="check" title="Deflate-compress stroke batches when that makes them smaller. Off = batches are sent as they are.">
+          <input type="checkbox" checked={deflate} onChange={(e) => setDeflate(e.target.checked)} /> Deflate
+        </label>
+        {deflate && saved !== null && <span className="muted small" title="Stroke payload bytes saved so far">{saved}% smaller</span>}
         <label className="check" title="Lightly smooth your lines and drop sub-pixel jitter. Off = lines are sent exactly as drawn.">
           <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} /> Smooth
         </label>

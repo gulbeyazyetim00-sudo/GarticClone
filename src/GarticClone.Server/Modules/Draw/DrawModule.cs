@@ -34,7 +34,8 @@ public sealed class DrawModule : IModule
         var msg = ctx.Message;
         var payload = msg.Payload.Span;
 
-        if (!IsValid(msg.Opcode, payload))
+        bool compressed = msg.Flags.HasFlag(MessageFlags.Compressed);
+        if (!(compressed ? IsValidCompressed(msg.Opcode, payload) : IsValid(msg.Opcode, payload)))
         {
             SendError(ctx, "INVALID_DRAW", $"Malformed {OpcodeRegistry.NameOf(msg.Opcode)} payload.");
             return;
@@ -124,6 +125,13 @@ public sealed class DrawModule : IModule
         DrawOp.CanvasClear => p.Length == 0,
         _ => false,
     };
+
+    // A compressed payload cannot be length-checked without inflating it, so only delta batches (the only
+    // large draw messages) may be compressed, and the size is capped. Clients inflate and validate on receipt.
+    private const int MaxCompressedBytes = 1024;
+
+    private static bool IsValidCompressed(byte opcode, ReadOnlySpan<byte> p) =>
+        opcode == DrawOp.StrokeDeltas && p.Length > 0 && p.Length <= MaxCompressedBytes;
 
     private static void SendError(HandlerContext ctx, string code, string detail) =>
         ctx.Reply(SystemOp.Error, JsonPayload.Encode(new ErrorPayload(code, detail, ctx.Message.Seq)));

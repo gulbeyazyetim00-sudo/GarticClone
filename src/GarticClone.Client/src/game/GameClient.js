@@ -4,6 +4,7 @@ import {
   DrawOp, isDrawOp, decodeBroadcast, decodeDump, decodeJournalEntry, base64ToBytes,
 } from '../net/drawProtocol.js';
 import { DrawStore } from '../net/drawStore.js';
+import { DrawCompressor } from '../net/compression.js';
 
 const STORAGE_KEY = 'b2b.session';
 
@@ -49,6 +50,7 @@ export class GameClient {
     this.store = store;
     this.storage = storage;
     this.now = now;
+    this.compressor = new DrawCompressor(); // optional Deflate for stroke batches (toggled from the board)
     this.#session = this.#loadSession();
     if (this.#session) this.#state = { ...this.#state, name: this.#session.name ?? '' };
 
@@ -92,7 +94,8 @@ export class GameClient {
   }
   sendDraw(opcode, payload) {
     if (!this.#state.streamingEnabled) return false;
-    return this.socket.send(opcode, payload);
+    const { payload: body, flags } = this.compressor.encode(opcode, payload);
+    return this.socket.send(opcode, body, flags);
   }
   /** Fetch a drawing we are missing (own drawings, or gaps) once per (chain, step). */
   ensureDrawing(chain, step, lastSeq) {
@@ -295,7 +298,7 @@ export class GameClient {
       this.store.addMany(d.chain, d.step, d.items);
       return;
     }
-    const msg = decodeBroadcast(m.opcode, m.payload);
+    const msg = decodeBroadcast(m.opcode, m.payload, m.flags);
     if (msg.type === 'ack') {
       const a = this.#state.assignment;
       if (a && a.kind === 'Drawing') {

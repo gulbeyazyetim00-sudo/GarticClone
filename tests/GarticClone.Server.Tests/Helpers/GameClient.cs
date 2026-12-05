@@ -46,9 +46,9 @@ public sealed class GameClient : IAsyncDisposable
         catch { /* closed */ }
     }
 
-    public Task SendAsync(byte opcode, ReadOnlySpan<byte> payload = default)
+    public Task SendAsync(byte opcode, ReadOnlySpan<byte> payload = default, MessageFlags flags = MessageFlags.None)
     {
-        var bytes = MessageCodec.Encode(opcode, payload, seq: _seq++);
+        var bytes = MessageCodec.Encode(opcode, payload, flags, seq: _seq++);
         return _ws.SendAsync(bytes, WebSocketMessageType.Binary, true, CancellationToken.None);
     }
 

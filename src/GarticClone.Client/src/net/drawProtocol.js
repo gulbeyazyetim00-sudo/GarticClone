@@ -11,6 +11,8 @@
 //  S->C  DRAW_ACK      0x1D: seq u32  (to the drawer, after STROKE_END / CANVAS_CLEAR)
 //  entry (journal) = opcode u8 | flags u8 | <client payload>
 
+import { COMPRESSED, inflatePayload } from './compression.js';
+
 export const DrawOp = Object.freeze({
   STROKE_START: 0x10,
   STROKE_DELTAS: 0x11,
@@ -130,7 +132,7 @@ export function decodeDrawPayload(opcode, p) {
 }
 
 /** Server->client relay / ack. Relay: chain|step|seq|payload. Ack: seq only. */
-export function decodeBroadcast(opcode, payload) {
+export function decodeBroadcast(opcode, payload, flags = 0) {
   const v = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   if (opcode === DrawOp.DRAW_ACK) {
     if (payload.byteLength < 4) throw new RangeError('DRAW_ACK too short');
@@ -140,14 +142,15 @@ export function decodeBroadcast(opcode, payload) {
   const chain = v.getUint8(0);
   const step = v.getUint8(1);
   const seq = v.getUint32(2);
-  return { chain, step, seq, ...decodeDrawPayload(opcode, payload.subarray(6)) };
+  const body = payload.subarray(6);
+  return { chain, step, seq, ...decodeDrawPayload(opcode, flags & COMPRESSED ? inflatePayload(body) : body) };
 }
 
 /** One journal entry (opcode u8 | flags u8 | payload) with its journal seq. */
 export function decodeJournalEntry(seq, bytes) {
   if (bytes.byteLength < 2) throw new RangeError('journal entry too short');
-  if (bytes[1] & 0x01) throw new Error('compressed journal entries not supported yet');
-  return { seq, ...decodeDrawPayload(bytes[0], bytes.subarray(2)) };
+  const body = bytes.subarray(2);
+  return { seq, ...decodeDrawPayload(bytes[0], bytes[1] & COMPRESSED ? inflatePayload(body) : body) };
 }
 
 /** DRAW_DUMP: chain u8 | step u8 | count u32 | count * (seq u32 | len u16 | entry). */

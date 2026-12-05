@@ -302,4 +302,42 @@ public class DrawModuleLiveTests
             await app.StopAsync();
         }
     }
+
+    [Test("compressed delta batches are accepted and relayed with their flag; the flag is rejected on other messages and when oversized")]
+    public async Task CompressedDeltas()
+    {
+        var app = StartServer();
+        var players = await GameClient.SetUpDrawingStepAsync(app.Port, 2);
+        try
+        {
+            var (a, b) = (players[0], players[1]);
+            byte[] blob = [0x4B, 0x4C, 0x4A, 0x06, 0x00]; // stands in for Deflate data: the server does not inflate
+
+            await a.SendAsync(DrawOp.StrokeStart, Start);
+            await a.SendAsync(DrawOp.StrokeDeltas, blob, MessageFlags.Compressed);
+
+            var relayed = await b.WaitForAsync(DrawOp.StrokeDeltas);
+            Assert.True(relayed.Flags.HasFlag(MessageFlags.Compressed), "the compressed flag is relayed");
+            var r = ParseRelay(relayed);
+            Assert.Equal(2u, r.Seq);
+            Assert.SequenceEqual(blob, r.Payload);
+
+            // The journal keeps the flag in the entry (opcode | flags | payload), so replays know to inflate.
+            await a.SendAsync(DrawOp.DrawFetch, Fetch(a.DrawingChainId, 1, 0));
+            var journal = ParseDump(await a.WaitForAsync(DrawOp.DrawDump), out _, out _);
+            Assert.Equal(2, journal.Count);
+            Assert.Equal((byte)MessageFlags.Compressed, journal[1].Entry[1]);
+
+            // Only delta batches may be compressed, and only up to the size cap.
+            await a.SendAsync(DrawOp.StrokeEnd, End, MessageFlags.Compressed);
+            Assert.Equal("INVALID_DRAW", await a.WaitForErrorAsync());
+            await a.SendAsync(DrawOp.StrokeDeltas, new byte[2000], MessageFlags.Compressed);
+            Assert.Equal("INVALID_DRAW", await a.WaitForErrorAsync());
+        }
+        finally
+        {
+            await DisposeAll(players);
+            await app.StopAsync();
+        }
+    }
 }
