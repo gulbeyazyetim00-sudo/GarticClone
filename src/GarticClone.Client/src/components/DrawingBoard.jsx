@@ -7,7 +7,7 @@ import { StrokeEncoder } from '../net/strokeEncoder.js'
 import { StrokeHistory } from '../net/strokeHistory.js'
 import { DrawRenderer } from '../net/drawRenderer.js'
 import { useFit } from './useFit.js'
-import { BATCH_RATES, DEFAULT_BATCH_RATE, tickIntervalMs } from '../net/batching.js'
+import { BATCH_RATES, DEFAULT_BATCH_RATE, tickIntervalMs, shouldFlush } from '../net/batching.js'
 
 const SMOOTHING_DEFAULT = false // off: lines are sent exactly as drawn
 let rememberedSmoothing = SMOOTHING_DEFAULT // keeps the player's choice across steps
@@ -24,6 +24,9 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
   const timerRef = useRef(null)
   const rateRef = useRef(rememberedRate)
   const tickInfoRef = useRef({ start: 0, ticks: 0 })
+  const deflateRef = useRef(rememberedDeflate)
+  const lastFlushRef = useRef(0)
+  const msgRef = useRef({ ticks: 0, sent: 0 }) // ticks that had data vs messages actually sent (Deflate holds points)
   const appliedRef = useRef(0)
   const undoRef = useRef(() => {})
   const [stageRef, size] = useFit(CANVAS_W / CANVAS_H)
@@ -37,6 +40,7 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
   const [rate, setRate] = useState(rememberedRate)
   const [deflate, setDeflate] = useState(rememberedDeflate)
   const [saved, setSaved] = useState(null)
+  const [msgRatio, setMsgRatio] = useState(null)
   const [measuredHz, setMeasuredHz] = useState(null)
 
   // Own strokes are drawn locally; this only applies journal entries that came back from the server
@@ -64,7 +68,12 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
 
   useEffect(() => { encRef.current.smoothing = smooth; rememberedSmoothing = smooth }, [smooth])
   useEffect(() => { rateRef.current = rate; rememberedRate = rate }, [rate])
-  useEffect(() => { game.compressor.enabled = deflate; rememberedDeflate = deflate }, [game, deflate])
+  useEffect(() => {
+    game.compressor.enabled = deflate
+    deflateRef.current = deflate
+    rememberedDeflate = deflate
+    if (deflate) { game.compressor.reset(); msgRef.current = { ticks: 0, sent: 0 }; setSaved(null); setMsgRatio(null) } // numbers cover only the time it is on
+  }, [game, deflate])
 
   // Ctrl/Cmd+Z, unless the user is typing in a form control.
   useEffect(() => {
@@ -81,8 +90,16 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
   const pickSwatch = (i) => { setColor(i); setPicked(PALETTE[i]) }
   const pickCustom = (hex) => { setPicked(hex); setColor(nearestPaletteIndex(hex)) }
 
-  const flush = () => {
-    for (const b of encRef.current.flush()) game.sendDraw(DrawOp.STROKE_DELTAS, encodeStrokeDeltas(b))
+  // Sends what is pending. With Deflate on, small batches are held back until there is enough to compress.
+  const flush = (force = false) => {
+    const enc = encRef.current
+    const now = performance.now()
+    if (!force && !shouldFlush(enc.steps.length, now - lastFlushRef.current, deflateRef.current)) return
+    lastFlushRef.current = now
+    for (const b of enc.flush()) {
+      msgRef.current.sent++
+      game.sendDraw(DrawOp.STROKE_DELTAS, encodeStrokeDeltas(b))
+    }
   }
 
   const pos = (ev) => {
@@ -104,7 +121,12 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
     setIsDrawing(true)
     // The rate chosen when the stroke starts is used for the whole stroke.
     tickInfoRef.current = { start: performance.now(), ticks: 0 }
-    timerRef.current = setInterval(() => { tickInfoRef.current.ticks++; flush() }, tickIntervalMs(rateRef.current))
+    lastFlushRef.current = performance.now()
+    timerRef.current = setInterval(() => {
+      tickInfoRef.current.ticks++
+      if (encRef.current.steps.length) msgRef.current.ticks++
+      flush()
+    }, tickIntervalMs(rateRef.current))
   }
 
   const onMove = (e) => {
@@ -131,7 +153,8 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
       historyRef.current.addSteps(enc.strokeId, tail.steps)
       rendererRef.current.drawSteps(enc.strokeId, tail.fromX, tail.fromY, tail.steps)
     }
-    flush()
+    if (enc.steps.length) msgRef.current.ticks++
+    flush(true)
     game.sendDraw(DrawOp.STROKE_END, encodeStrokeEnd(encRef.current.strokeId))
     setIsDrawing(false)
     setStrokeCount(historyRef.current.size)
@@ -141,6 +164,7 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
     if (secs > 0.4) setMeasuredHz(ticks / secs)
     const c = game.compressor.stats
     if (c.rawBytes) setSaved(Math.round(100 * (1 - c.sentBytes / c.rawBytes)))
+    if (msgRef.current.sent) setMsgRatio(msgRef.current.ticks / msgRef.current.sent)
   }
 
   const clear = () => {
@@ -180,10 +204,14 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
           </select>
         </label>
         {measuredHz && <span className="muted small" title="Measured over your last stroke">~{measuredHz.toFixed(0)} Hz</span>}
-        <label className="check" title="Deflate-compress stroke batches when that makes them smaller. Off = batches are sent as they are.">
+        <label className="check" title="Deflate-compress stroke batches. Points are held for up to 0.4 s so each batch is big enough to shrink. Off = batches are sent every tick as they are.">
           <input type="checkbox" checked={deflate} onChange={(e) => setDeflate(e.target.checked)} /> Deflate
         </label>
-        {deflate && saved !== null && <span className="muted small" title="Stroke payload bytes saved so far">{saved}% smaller</span>}
+        {deflate && saved !== null && (
+          <span className="muted small" title="Bytes: stroke payload saved by Deflate. Messages: sent compared with one per tick.">
+            {saved}% smaller{msgRatio && msgRatio >= 1.5 ? ` · ${msgRatio.toFixed(1)}× fewer msgs` : ''}
+          </span>
+        )}
         <label className="check" title="Lightly smooth your lines and drop sub-pixel jitter. Off = lines are sent exactly as drawn.">
           <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} /> Smooth
         </label>
