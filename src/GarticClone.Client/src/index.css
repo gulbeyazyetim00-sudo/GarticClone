@@ -36,7 +36,7 @@ html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavi
 }
 
 
-.hud { flex: none; display: flex; flex-wrap: wrap; gap: 12px; font: 12px ui-monospace, monospace; color: #555; padding: 4px 0; }
+.hud { flex: none; display: flex; flex-wrap: wrap; gap: 12px; font: 10px ui-monospace, monospace; color: #555; padding: 4px 0; }
 
 .card { background: #fff; border: 1px solid #dcdfe4; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
 .card.center { margin: auto; width: min(440px, 100%); }
@@ -76,7 +76,8 @@ button.link { background: none; color: #2f6fed; border: none; }
 .picker input { width: 34px; height: 28px; padding: 0; border: 1px solid #888; background: none; cursor: pointer; }
 .current { width: 24px; height: 24px; border: 2px solid #1c1c1e; border-radius: 50%; }
 .check { display: flex; gap: 4px; align-items: center; font-size: .85rem; white-space: nowrap; }
-.small { font-size: .75rem; }
+.small { font-size: .70rem; }
+.small2 { font-size: .55rem; }
 .toolbar input[type=range] { width: 90px; padding: 0; }
 .stage { flex: 1; min-height: 0; min-width: 0; position: relative; }
 .stage canvas { position: absolute; inset: 0; margin: auto; background: #fff; border: 1px solid #888; }

@@ -214,14 +214,14 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
               <input type="checkbox" checked={deflate} onChange={(e) => setDeflate(e.target.checked)} /> Deflate
             </label>
             {deflate && saved !== null && (
-              <span className="muted small" title="Bytes: stroke payload saved by Deflate. Messages: sent compared with one per tick.">
+              <span className="muted small2" title="Bytes: stroke payload saved by Deflate. Messages: sent compared with one per tick.">
                 {saved}% smaller{msgRatio && msgRatio >= 1.5 ? ` · ${msgRatio.toFixed(1)}× fewer msgs` : ''}
               </span>
             )}
             <label className="check" title="Lightly smooth your lines and drop sub-pixel jitter. Off = lines are sent exactly as drawn.">
               <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} /> Smooth
             </label>
-            {smooth && stats.samples > 0 && <span className="muted small">{stats.dropped}/{stats.samples} points dropped</span>}
+            {smooth && stats.samples > 0 && <span className="muted small2">{stats.dropped}/{stats.samples} points dropped</span>}
           </>
         )}
         <button onClick={undo} disabled={disabled || isDrawing || strokeCount === 0}>Undo</button>
