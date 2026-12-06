@@ -38,7 +38,7 @@ html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavi
 
 .hud { flex: none; display: flex; flex-wrap: wrap; gap: 12px; font: 10px ui-monospace, monospace; color: #555; padding: 4px 0; }
 
-.card { background: #fff; border: 1px solid #dcdfe4; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
+.card { background: #fff; border: 1px solid #dcdfe4; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; background: rgba(255, 255, 255, .88);}
 .card.center { margin: auto; width: min(440px, 100%); }
 .card.fill { flex: 1; width: 100%; }
 .card h2 { margin: 0; font-size: 1.15rem; }
@@ -102,9 +102,9 @@ button.link { background: none; color: #2f6fed; border: none; }
 .logo-main {
   width: 400px;
   max-width: 100%;
-  height: auto;          /* Genişlik daraldığında logonun oranını korur, basıklaşmayı önler */
-  max-height: 200px;     /* Yüksekliğin 200px'i geçmesini engeller */
-  object-fit: contain;   /* Görseli kırpmadan kutunun içine tam oturtur */
+  height: auto;
+  max-height: 200px;
+  object-fit: contain;
   display: block;
   margin: 0;
   padding: 0;
