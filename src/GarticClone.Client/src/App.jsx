@@ -40,6 +40,19 @@ function Screen({ game, state }) {
   }
 }
 
+function Logomiddle({state}){
+    switch (state.phase) {
+        case 'Lobby':
+        case 'Prompting':
+        case 'Guessing':
+          return <img className="logo-main" src={LOGO_SRC} alt="Board to Board" onError={() => setFailed(true)} />
+        case 'Drawing':
+          return null;
+        case 'Reveal': return null;
+        default: return <img className="logo-main" src={LOGO_SRC} alt="Board to Board" onError={() => setFailed(true)} />
+    }
+}
+
 export default function App() {
   const [game] = useState(() => new GameClient({ socket: new GameSocket({ url: SERVER_URL, clientName: 'web' }) }))
   const state = useGame(game)
@@ -62,9 +75,10 @@ export default function App() {
           <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} /> Debug
         </label>
       </header>
-      <main className="screen">
-        <Screen game={game} state={state} />
-      </main>
+          <main className="screen" data-phase={state.phase}>
+            <Logomiddle state={state} />
+            <Screen game={game} state={state} />
+          </main>
       {/* messages float over the page so they never push the layout and cause scrolling */}
       <div className="toasts">
         {state.conn === 'closed' && <div className="toast warn">Connection lost, retrying…</div>}
