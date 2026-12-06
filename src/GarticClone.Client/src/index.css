@@ -1,6 +1,16 @@
 /* The page never scrolls: .app is exactly the viewport tall and each screen divides that space,
    with the canvas taking whatever is left (see useFit.js). */
-:root { font-family: system-ui, sans-serif; color: #1c1c1e; background: #f4f5f7; }
+/* Tiled background: put your small image in the client's public/ folder as background.png (or change the name here). */
+:root {
+    font-family: system-ui, sans-serif;
+    color: #1c1c1e;
+    background-color: #f4f5f7;
+
+    background-image: url('/background.png');
+    background-repeat: repeat;
+    background-size: 300px 300px;
+    background-position: top left;
+}
 html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 * { box-sizing: border-box; }
 
@@ -64,3 +74,10 @@ button.link { background: none; color: #2f6fed; border: none; }
 .toast.warn { background: #fff3cd; border-color: #ffe08a; cursor: default; }
 
 @media (max-width: 640px) { .hud span:nth-child(n+4) { display: none; } .prompt { font-size: .9rem; } }
+
+/* top bar and debug panel sit on translucent white so they stay readable over the background image */
+.topbar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 10px; background: rgba(255, 255, 255, .88); border: 1px solid #dcdfe4; border-radius: 10px; }
+.logo { height: 34px; width: auto; display: block; }
+.logo-text { font-weight: 700; }
+.debug-toggle { color: #555; }
+.hud { padding: 4px 10px; background: rgba(255, 255, 255, .88); border-radius: 8px; }

@@ -7,6 +7,7 @@ import { StrokeEncoder } from '../net/strokeEncoder.js'
 import { StrokeHistory } from '../net/strokeHistory.js'
 import { DrawRenderer } from '../net/drawRenderer.js'
 import { useFit } from './useFit.js'
+import { useDebug, effectiveSettings } from '../debug.js'
 import { BATCH_RATES, DEFAULT_BATCH_RATE, tickIntervalMs, shouldFlush } from '../net/batching.js'
 
 const SMOOTHING_DEFAULT = false // off: lines are sent exactly as drawn
@@ -16,6 +17,7 @@ let rememberedDeflate = false                // Deflate for stroke batches, off 
 
 /** Interactive canvas for the current Drawing step. Strokes are sent live as start / delta batches / end. */
 export default function DrawingBoard({ game, chainId, step, disabled }) {
+  const debug = useDebug()
   const canvasRef = useRef(null)
   const rendererRef = useRef(null)
   const encRef = useRef(new StrokeEncoder())
@@ -66,14 +68,16 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
 
   useEffect(() => () => clearInterval(timerRef.current), [])
 
-  useEffect(() => { encRef.current.smoothing = smooth; rememberedSmoothing = smooth }, [smooth])
-  useEffect(() => { rateRef.current = rate; rememberedRate = rate }, [rate])
+  // Debug off = normal game behavior (30 Hz, no Deflate, no smoothing). The choices below only apply while debug is on.
+  const eff = effectiveSettings(debug, { smooth, rate, deflate })
+  useEffect(() => { encRef.current.smoothing = eff.smooth; rememberedSmoothing = smooth }, [eff.smooth, smooth])
+  useEffect(() => { rateRef.current = eff.rate; rememberedRate = rate }, [eff.rate, rate])
   useEffect(() => {
-    game.compressor.enabled = deflate
-    deflateRef.current = deflate
+    game.compressor.enabled = eff.deflate
+    deflateRef.current = eff.deflate
     rememberedDeflate = deflate
-    if (deflate) { game.compressor.reset(); msgRef.current = { ticks: 0, sent: 0 }; setSaved(null); setMsgRatio(null) } // numbers cover only the time it is on
-  }, [game, deflate])
+    if (eff.deflate) { game.compressor.reset(); msgRef.current = { ticks: 0, sent: 0 }; setSaved(null); setMsgRatio(null) } // numbers cover only the time it is on
+  }, [game, eff.deflate, deflate])
 
   // Ctrl/Cmd+Z, unless the user is typing in a form control.
   useEffect(() => {
@@ -198,24 +202,28 @@ export default function DrawingBoard({ game, chainId, step, disabled }) {
         </label>
         <span className="current" style={{ background: PALETTE[color] }} title={`In use: ${PALETTE[color]}`} />
         <input type="range" min="1" max="24" value={thickness} onChange={(e) => setThickness(+e.target.value)} aria-label="brush size" />
-        <label className="check" title="How often your strokes are sent to the other players. 60 Hz = finer batches, more messages.">
-          <select value={rate} onChange={(e) => setRate(+e.target.value)} aria-label="batching rate">
-            {BATCH_RATES.map((r) => <option key={r} value={r}>{r} Hz</option>)}
-          </select>
-        </label>
-        {measuredHz && <span className="muted small" title="Measured over your last stroke">~{measuredHz.toFixed(0)} Hz</span>}
-        <label className="check" title="Deflate-compress stroke batches. Points are held for up to 0.4 s so each batch is big enough to shrink. Off = batches are sent every tick as they are.">
-          <input type="checkbox" checked={deflate} onChange={(e) => setDeflate(e.target.checked)} /> Deflate
-        </label>
-        {deflate && saved !== null && (
-          <span className="muted small" title="Bytes: stroke payload saved by Deflate. Messages: sent compared with one per tick.">
-            {saved}% smaller{msgRatio && msgRatio >= 1.5 ? ` · ${msgRatio.toFixed(1)}× fewer msgs` : ''}
-          </span>
+        {debug && (
+          <>
+            <label className="check" title="How often your strokes are sent to the other players. 60 Hz = finer batches, more messages.">
+              <select value={rate} onChange={(e) => setRate(+e.target.value)} aria-label="batching rate">
+                {BATCH_RATES.map((r) => <option key={r} value={r}>{r} Hz</option>)}
+              </select>
+            </label>
+            {measuredHz && <span className="muted small" title="Measured over your last stroke">~{measuredHz.toFixed(0)} Hz</span>}
+            <label className="check" title="Deflate-compress stroke batches. Points are held for up to 0.4 s so each batch is big enough to shrink. Off = batches are sent every tick as they are.">
+              <input type="checkbox" checked={deflate} onChange={(e) => setDeflate(e.target.checked)} /> Deflate
+            </label>
+            {deflate && saved !== null && (
+              <span className="muted small" title="Bytes: stroke payload saved by Deflate. Messages: sent compared with one per tick.">
+                {saved}% smaller{msgRatio && msgRatio >= 1.5 ? ` · ${msgRatio.toFixed(1)}× fewer msgs` : ''}
+              </span>
+            )}
+            <label className="check" title="Lightly smooth your lines and drop sub-pixel jitter. Off = lines are sent exactly as drawn.">
+              <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} /> Smooth
+            </label>
+            {smooth && stats.samples > 0 && <span className="muted small">{stats.dropped}/{stats.samples} points dropped</span>}
+          </>
         )}
-        <label className="check" title="Lightly smooth your lines and drop sub-pixel jitter. Off = lines are sent exactly as drawn.">
-          <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} /> Smooth
-        </label>
-        {smooth && stats.samples > 0 && <span className="muted small">{stats.dropped}/{stats.samples} points dropped</span>}
         <button onClick={undo} disabled={disabled || isDrawing || strokeCount === 0}>Undo</button>
         <button onClick={clear} disabled={disabled || isDrawing}>Clear</button>
       </div>
